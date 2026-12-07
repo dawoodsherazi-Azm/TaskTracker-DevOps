@@ -14,10 +14,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_PREFIX: ghcr.io/${{ github.repository }}   # must be lowercase; see "Lowercase" step in build-images
-
 jobs:
   # ---------- 1. Backend: build + test (parallel with frontend) ----------
   backend:
@@ -108,18 +104,17 @@ jobs:
     if: github.event_name == 'push'
     needs: [backend, frontend, migration]
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     outputs:
       tag: ${{ steps.vars.outputs.tag }}
       prefix: ${{ steps.vars.outputs.prefix }}
     steps:
       - uses: actions/checkout@v7
-      - name: Lowercase image prefix + tag
+      - name: Image prefix + tag
         id: vars
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
         run: |
-          echo "prefix=${IMAGE_PREFIX,,}" >> "$GITHUB_OUTPUT"
+          echo "prefix=${DOCKERHUB_USERNAME,,}/tasktracker" >> "$GITHUB_OUTPUT"
           echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
       - name: Point frontend at the staging API
         if: github.ref == 'refs/heads/master'
@@ -128,16 +123,15 @@ jobs:
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/build-push-action@v7
         with:
           context: backend
           push: true
           tags: |
-            ${{ steps.vars.outputs.prefix }}/backend:${{ steps.vars.outputs.tag }}
-            ${{ steps.vars.outputs.prefix }}/backend:latest
+            ${{ steps.vars.outputs.prefix }}-backend:${{ steps.vars.outputs.tag }}
+            ${{ steps.vars.outputs.prefix }}-backend:latest
           cache-from: type=gha,scope=backend
           cache-to: type=gha,scope=backend,mode=max
       - uses: docker/build-push-action@v7
@@ -145,8 +139,8 @@ jobs:
           context: frontend
           push: true
           tags: |
-            ${{ steps.vars.outputs.prefix }}/frontend:${{ steps.vars.outputs.tag }}
-            ${{ steps.vars.outputs.prefix }}/frontend:latest
+            ${{ steps.vars.outputs.prefix }}-frontend:${{ steps.vars.outputs.tag }}
+            ${{ steps.vars.outputs.prefix }}-frontend:latest
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,scope=frontend,mode=max
 
@@ -175,18 +169,15 @@ jobs:
         env:
           IMAGE_PREFIX: ${{ needs.build-images.outputs.prefix }}
           TAG: ${{ needs.build-images.outputs.tag }}
-          GHCR_USER: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CORS_ORIGIN: ${{ vars.STAGING_URL }}
         with:
           host: ${{ secrets.STAGING_HOST }}
           username: ${{ secrets.STAGING_USER }}
           key: ${{ secrets.STAGING_SSH_KEY }}
-          envs: IMAGE_PREFIX,TAG,GHCR_USER,GHCR_TOKEN,CORS_ORIGIN
+          envs: IMAGE_PREFIX,TAG,CORS_ORIGIN
           script: |
             set -e
             cd ~/tasktracker
-            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
             export IMAGE_PREFIX TAG CORS_ORIGIN
             echo "$TAG" >> previous-tags.log
             docker compose -f docker-compose.staging.yml pull

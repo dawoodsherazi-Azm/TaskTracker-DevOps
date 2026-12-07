@@ -1,7 +1,7 @@
 # Used on the staging server. IMAGE_PREFIX, TAG and CORS_ORIGIN are exported by the deploy job.
 services:
   backend:
-    image: ${IMAGE_PREFIX}/backend:${TAG}
+    image: ${IMAGE_PREFIX}-backend:${TAG}
     ports:
       - "5080:8080"
     environment:
@@ -14,7 +14,7 @@ services:
     restart: unless-stopped
 
   frontend:
-    image: ${IMAGE_PREFIX}/frontend:${TAG}
+    image: ${IMAGE_PREFIX}-frontend:${TAG}
     ports:
       - "80:80"
     depends_on:
