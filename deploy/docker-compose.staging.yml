@@ -1,0 +1,23 @@
+# Used on the staging server. IMAGE_PREFIX, TAG and CORS_ORIGIN are exported by the deploy job.
+services:
+  backend:
+    image: ${IMAGE_PREFIX}/backend:${TAG}
+    ports:
+      - "5080:8080"
+    environment:
+      Cors__AllowedOrigins__0: ${CORS_ORIGIN}
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e \"GET /health HTTP/1.0\r\n\r\n\" >&3 && grep -q Healthy <&3'"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  frontend:
+    image: ${IMAGE_PREFIX}/frontend:${TAG}
+    ports:
+      - "80:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
