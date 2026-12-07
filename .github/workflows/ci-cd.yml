@@ -183,3 +183,53 @@ jobs:
             echo '```'
             echo "Run them with \`deploy/docker-compose.staging.yml\` on any Docker host."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------- 6. Email notification (Gmail SMTP) ----------
+  notify:
+    name: Email notification
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [backend, frontend, migration, build-images, deploy-on-main]
+    runs-on: ubuntu-latest
+    env:
+      SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+      SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+      NOTIFY_EMAIL_TO: ${{ secrets.NOTIFY_EMAIL_TO }}
+    steps:
+      - name: Work out overall result
+        id: result
+        run: |
+          results="${{ join(needs.*.result, ' ') }}"
+          if [[ "$results" == *failure* ]]; then s=FAILED
+          elif [[ "$results" == *cancelled* ]]; then s=CANCELLED
+          else s=SUCCEEDED; fi
+          echo "status=$s" >> "$GITHUB_OUTPUT"
+          if [ -z "$SMTP_USERNAME" ] || [ -z "$SMTP_PASSWORD" ] || [ -z "$NOTIFY_EMAIL_TO" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::SMTP_USERNAME / SMTP_PASSWORD / NOTIFY_EMAIL_TO not set - email skipped."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Send email
+        if: steps.result.outputs.configured == 'true'
+        uses: dawidd6/action-send-mail@v24
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          to: ${{ secrets.NOTIFY_EMAIL_TO }}
+          from: TaskTracker CI <${{ secrets.SMTP_USERNAME }}>
+          subject: "[${{ steps.result.outputs.status }}] ${{ github.repository }} deploy on ${{ github.ref_name }} (${{ github.sha }})"
+          html_body: |
+            <h3>Deploy on ${{ github.ref_name }}: ${{ steps.result.outputs.status }}</h3>
+            <ul>
+              <li><b>Commit:</b> ${{ github.sha }}</li>
+              <li><b>Author:</b> ${{ github.actor }}</li>
+              <li><b>Backend:</b> ${{ needs.backend.result }}</li>
+              <li><b>Frontend:</b> ${{ needs.frontend.result }}</li>
+              <li><b>Migration:</b> ${{ needs.migration.result }}</li>
+              <li><b>Build images:</b> ${{ needs.build-images.result }}</li>
+              <li><b>Deployed on main:</b> ${{ needs.deploy-on-main.result }}</li>
+            </ul>
+            <p><a href="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}">Open the run</a></p>
