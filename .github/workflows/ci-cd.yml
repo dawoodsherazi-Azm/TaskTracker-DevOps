@@ -148,53 +148,35 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,scope=frontend,mode=max
 
-  # ---------- 5. Deploy on main (master branch -> staging environment) ----------
+  # ---------- 5. Deploy on main: publish to Docker Hub and verify ----------
   deploy-on-main:
     name: Deployed on main
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: [build-images]
     runs-on: ubuntu-latest
-    environment:
-      name: staging
-      url: ${{ vars.STAGING_URL }}
+    environment: staging
+    env:
+      PREFIX: ${{ needs.build-images.outputs.prefix }}
+      TAG: ${{ needs.build-images.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7
-      - name: Copy compose file to the server
-        uses: appleboy/scp-action@v1.0.0
+      - uses: docker/login-action@v4
         with:
-          host: ${{ secrets.STAGING_HOST }}
-          username: ${{ secrets.STAGING_USER }}
-          key: ${{ secrets.STAGING_SSH_KEY }}
-          source: deploy/docker-compose.staging.yml
-          target: ~/tasktracker
-          strip_components: 1
-      - name: Deploy over SSH
-        uses: appleboy/ssh-action@v1.2.0
-        env:
-          IMAGE_PREFIX: ${{ needs.build-images.outputs.prefix }}
-          TAG: ${{ needs.build-images.outputs.tag }}
-          CORS_ORIGIN: ${{ vars.STAGING_URL }}
-        with:
-          host: ${{ secrets.STAGING_HOST }}
-          username: ${{ secrets.STAGING_USER }}
-          key: ${{ secrets.STAGING_SSH_KEY }}
-          envs: IMAGE_PREFIX,TAG,CORS_ORIGIN
-          script: |
-            set -e
-            cd ~/tasktracker
-            export IMAGE_PREFIX TAG CORS_ORIGIN
-            echo "$TAG" >> previous-tags.log
-            docker compose -f docker-compose.staging.yml pull
-            # Migrations: uncomment once EF Core exists (run before the new app starts)
-            # docker compose -f docker-compose.staging.yml run --rm backend dotnet TaskTracker.Api.dll --migrate
-            docker compose -f docker-compose.staging.yml up -d --remove-orphans
-            docker image prune -f
-      - name: Smoke test
-        env:
-          API_URL: ${{ vars.STAGING_API_URL }}
+          username: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Verify images are published on Docker Hub
         run: |
-          for i in {1..12}; do
-            if curl -fsS "${API_URL%/api}/health"; then exit 0; fi
-            sleep 5
+          for img in "$PREFIX-backend:$TAG" "$PREFIX-frontend:$TAG" "$PREFIX-backend:latest" "$PREFIX-frontend:latest"; do
+            echo "Checking $img"
+            docker buildx imagetools inspect "$img" > /dev/null
           done
-          echo "Staging health check failed"; exit 1
+      - name: Summary
+        run: |
+          {
+            echo "### Deployed on main"
+            echo "Images published to Docker Hub (tag \`$TAG\`):"
+            echo '```'
+            echo "docker pull $PREFIX-backend:$TAG"
+            echo "docker pull $PREFIX-frontend:$TAG"
+            echo '```'
+            echo "Run them with \`deploy/docker-compose.staging.yml\` on any Docker host."
+          } >> "$GITHUB_STEP_SUMMARY"
