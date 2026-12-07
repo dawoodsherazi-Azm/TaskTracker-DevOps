@@ -1,10 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Mvc.Testing;
+
 
 namespace TaskTracker.Api.Tests;
 
-public class TasksApiTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+public class TasksApiTests(TestApiFactory factory) : IClassFixture<TestApiFactory>
 {
     private readonly HttpClient _client = factory.CreateClient();
 

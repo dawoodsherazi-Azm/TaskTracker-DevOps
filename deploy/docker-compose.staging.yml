@@ -1,10 +1,30 @@
 # Used on the staging server. IMAGE_PREFIX, TAG and CORS_ORIGIN are exported by the deploy job.
 services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: tasktracker
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-tasktracker}
+      POSTGRES_DB: tasktracker
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tasktracker -d tasktracker"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     image: ${IMAGE_PREFIX}-backend:${TAG}
     ports:
       - "5080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
     environment:
+      # Migrations run automatically when the API starts
+      ConnectionStrings__Default: Host=db;Database=tasktracker;Username=tasktracker;Password=${DB_PASSWORD:-tasktracker}
       Cors__AllowedOrigins__0: ${CORS_ORIGIN}
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && echo -e \"GET /health HTTP/1.0\r\n\r\n\" >&3 && grep -q Healthy <&3'"]
@@ -21,3 +41,6 @@ services:
       backend:
         condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  pgdata:

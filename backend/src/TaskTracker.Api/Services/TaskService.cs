@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using TaskTracker.Api.Data;
 using TaskTracker.Api.Models;
 
 namespace TaskTracker.Api.Services;
@@ -10,45 +12,34 @@ public interface ITaskService
     TaskItem? Toggle(int id);
 }
 
-// In-memory store on purpose: keeps the app simple so the focus stays on DevOps.
-public class TaskService : ITaskService
+// Stored in PostgreSQL through EF Core (scoped: one DbContext per request).
+public class TaskService(AppDbContext db) : ITaskService
 {
-    private readonly List<TaskItem> _tasks = new();
-    private int _nextId = 1;
-    private readonly object _lock = new();
-
-    public IReadOnlyList<TaskItem> GetAll()
-    {
-        lock (_lock) return _tasks.ToList();
-    }
+    public IReadOnlyList<TaskItem> GetAll() => db.Tasks.AsNoTracking().OrderBy(t => t.Id).ToList();
 
     public TaskItem Add(string title)
     {
-        lock (_lock)
-        {
-            var task = new TaskItem { Id = _nextId++, Title = title.Trim() };
-            _tasks.Add(task);
-            return task;
-        }
+        var task = new TaskItem { Title = title.Trim() };
+        db.Tasks.Add(task);
+        db.SaveChanges();
+        return task;
     }
 
     public TaskItem? Toggle(int id)
     {
-        lock (_lock)
-        {
-            var task = _tasks.FirstOrDefault(t => t.Id == id);
-            if (task is not null) task.IsDone = !task.IsDone;
-            return task;
-        }
+        var task = db.Tasks.Find(id);
+        if (task is null) return null;
+        task.IsDone = !task.IsDone;
+        db.SaveChanges();
+        return task;
     }
 
     public TaskItem? Update(int id, string title)
     {
-        lock (_lock)
-        {
-            var task = _tasks.FirstOrDefault(t => t.Id == id);
-            if (task is not null) task.Title = title.Trim();
-            return task;
-        }
+        var task = db.Tasks.Find(id);
+        if (task is null) return null;
+        task.Title = title.Trim();
+        db.SaveChanges();
+        return task;
     }
 }

@@ -85,11 +85,20 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "::notice::No EF Core in the backend yet - migration check skipped."
           fi
-      - name: Apply migrations to a throwaway database
+      - name: Install dotnet-ef
+        if: steps.ef.outputs.enabled == 'true'
+        run: dotnet tool install --global dotnet-ef --version "10.*"
+      - name: Fail if the model changed without a new migration
+        if: steps.ef.outputs.enabled == 'true'
+        run: dotnet ef migrations has-pending-model-changes --project backend/src/TaskTracker.Api
+      - name: Apply migrations to a throwaway Postgres
+        if: steps.ef.outputs.enabled == 'true'
+        run: dotnet ef database update --project backend/src/TaskTracker.Api
+      - name: Verify the tables exist
         if: steps.ef.outputs.enabled == 'true'
         run: |
-          dotnet tool install --global dotnet-ef
-          dotnet ef database update --project backend/src/TaskTracker.Api
+          PGPASSWORD=tasktracker psql -h localhost -U tasktracker -d tasktracker -c '\dt' | tee tables.txt
+          grep -q " tasks " tables.txt
       - name: Generate idempotent SQL script (for deploy)
         if: steps.ef.outputs.enabled == 'true'
         run: dotnet ef migrations script --idempotent --project backend/src/TaskTracker.Api -o migrations.sql
