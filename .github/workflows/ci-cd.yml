@@ -104,6 +104,7 @@ jobs:
     if: github.event_name == 'push'
     needs: [backend, frontend, migration]
     runs-on: ubuntu-latest
+    environment: staging   # reads vars/secrets from the staging environment AND repo level
     outputs:
       tag: ${{ steps.vars.outputs.tag }}
       prefix: ${{ steps.vars.outputs.prefix }}
@@ -113,7 +114,10 @@ jobs:
         id: vars
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
+          [ -n "$DOCKERHUB_USERNAME" ] || { echo "::error::Variable DOCKERHUB_USERNAME is empty or missing (Settings > Secrets and variables > Actions > Variables)"; exit 1; }
+          [ -n "$DOCKERHUB_TOKEN" ] || { echo "::error::Secret DOCKERHUB_TOKEN is empty or missing"; exit 1; }
           echo "prefix=${DOCKERHUB_USERNAME,,}/tasktracker" >> "$GITHUB_OUTPUT"
           echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
       - name: Point frontend at the staging API
