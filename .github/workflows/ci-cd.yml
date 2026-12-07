@@ -183,3 +183,40 @@ jobs:
             echo '```'
             echo "Run them with \`deploy/docker-compose.staging.yml\` on any Docker host."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------- 6. Production: promote the verified image to the `production` tag ----------
+  deploy-production:
+    name: Deploy to production
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [build-images, deploy-on-main]
+    runs-on: ubuntu-latest
+    environment: production   # add required reviewers on this environment for a manual approval gate
+    env:
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
+      TAG: ${{ needs.build-images.outputs.tag }}
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Promote images (same digest, new tags - nothing is rebuilt)
+        run: |
+          PREFIX="${DOCKERHUB_USERNAME,,}/tasktracker"
+          echo "PREFIX=$PREFIX" >> "$GITHUB_ENV"
+          # Remember what production pointed to before, for rollback
+          for svc in backend frontend; do
+            docker buildx imagetools inspect "$PREFIX-$svc:production" > /dev/null 2>&1 \
+              && docker buildx imagetools create -t "$PREFIX-$svc:previous-production" "$PREFIX-$svc:production" || true
+            docker buildx imagetools create -t "$PREFIX-$svc:production" -t "$PREFIX-$svc:v${{ github.run_number }}" "$PREFIX-$svc:$TAG"
+          done
+      - name: Summary
+        run: |
+          {
+            echo "### Production release v${{ github.run_number }}"
+            echo "Commit tag: \`$TAG\`"
+            echo '```'
+            echo "docker pull $PREFIX-backend:production"
+            echo "docker pull $PREFIX-frontend:production"
+            echo '```'
+            echo "Rollback: \`docker pull $PREFIX-backend:previous-production\` (and frontend), or deploy an older \`vN\` tag."
+          } >> "$GITHUB_STEP_SUMMARY"
