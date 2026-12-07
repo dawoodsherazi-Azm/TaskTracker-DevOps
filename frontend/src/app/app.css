@@ -1,0 +1,10 @@
+main { max-width: 480px; margin: 3rem auto; font-family: system-ui, sans-serif; }
+form { display: flex; gap: .5rem; }
+input { flex: 1; padding: .5rem; }
+button { padding: .5rem 1rem; }
+ul { list-style: none; padding: 0; }
+li { display: flex; align-items: center; gap: .5rem; padding: .5rem; border-bottom: 1px solid #ddd; }
+.task-title { flex: 1; text-align: left; border: 0; background: transparent; cursor: pointer; }
+.task-title.done { text-decoration: line-through; color: #888; }
+li.empty { cursor: default; color: #888; }
+.error { color: #b00020; }

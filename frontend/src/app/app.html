@@ -1,0 +1,40 @@
+<main>
+  <h1>Task Tracker</h1>
+
+  <form (ngSubmit)="add()">
+    <input name="title" [(ngModel)]="newTitle" placeholder="New task..." />
+    <button type="submit">Add</button>
+  </form>
+
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+
+  <ul>
+    @for (t of tasks(); track t.id) {
+      <li>
+        @if (editingId() === t.id) {
+          <input
+            [name]="'edit-title-' + t.id"
+            [(ngModel)]="editTitle"
+            (click)="$event.stopPropagation()"
+            (keyup.enter)="saveEdit(t)"
+            aria-label="Task title"
+          />
+          <button type="button" (click)="saveEdit(t)">Save</button>
+          <button type="button" (click)="cancelEdit()">Cancel</button>
+        } @else {
+          <button
+            type="button"
+            class="task-title"
+            [class.done]="t.isDone"
+            (click)="toggle(t)"
+          >{{ t.title }}</button>
+          <button type="button" (click)="edit(t)">Edit</button>
+        }
+      </li>
+    } @empty {
+      <li class="empty">No tasks yet.</li>
+    }
+  </ul>
+</main>
