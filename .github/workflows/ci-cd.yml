@@ -148,7 +148,7 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,scope=frontend,mode=max
 
-  # ---------- 5. Deploy on main: publish to Docker Hub and verify ----------
+  # ---------- 5. Deploy on main: verify images on Docker Hub, then deploy them to Render ----------
   deploy-on-main:
     name: Deployed on main
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
@@ -159,6 +159,9 @@ jobs:
       # Rebuilt here (not via job outputs): GitHub drops outputs that contain secret values.
       DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
       TAG: ${{ needs.build-images.outputs.tag }}
+      RENDER_BACKEND_HOOK: ${{ secrets.RENDER_BACKEND_DEPLOY_HOOK }}
+      RENDER_FRONTEND_HOOK: ${{ secrets.RENDER_FRONTEND_DEPLOY_HOOK }}
+      API_URL: ${{ vars.STAGING_API_URL }}
     steps:
       - uses: docker/login-action@v4
         with:
@@ -172,6 +175,33 @@ jobs:
             echo "Checking $img"
             docker buildx imagetools inspect "$img" > /dev/null
           done
+      - name: Deploy backend + frontend to Render
+        id: render
+        run: |
+          if [ -z "$RENDER_BACKEND_HOOK" ] || [ -z "$RENDER_FRONTEND_HOOK" ]; then
+            echo "::warning::RENDER_BACKEND_DEPLOY_HOOK / RENDER_FRONTEND_DEPLOY_HOOK not set - Render deploy skipped."
+            echo "deployed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          deploy() {  # $1 = deploy hook URL, $2 = image to run
+            local enc; enc=$(jq -rn --arg v "$2" '$v|@uri')
+            curl -fsS -X POST "$1&imgURL=$enc" > /dev/null
+            echo "Render deploy triggered for $2"
+          }
+          deploy "$RENDER_BACKEND_HOOK"  "docker.io/$PREFIX-backend:$TAG"
+          deploy "$RENDER_FRONTEND_HOOK" "docker.io/$PREFIX-frontend:$TAG"
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+      - name: Wait for backend to be healthy on Render
+        if: steps.render.outputs.deployed == 'true'
+        run: |
+          [ -n "$API_URL" ] || { echo "::error::Variable STAGING_API_URL is empty"; exit 1; }
+          HEALTH="${API_URL%/api}/health"
+          # Free instances can take a few minutes to wake up and pull the new image
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 15 "$HEALTH"; then echo; echo "Backend healthy"; exit 0; fi
+            echo "Attempt $i/30: not ready yet"; sleep 10
+          done
+          echo "::error::Backend did not become healthy at $HEALTH"; exit 1
       - name: Summary
         run: |
           {
