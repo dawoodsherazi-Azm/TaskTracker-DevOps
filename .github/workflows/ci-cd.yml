@@ -88,6 +88,9 @@ jobs:
       - name: Install dotnet-ef
         if: steps.ef.outputs.enabled == 'true'
         run: dotnet tool install --global dotnet-ef --version "10.*"
+      - name: Restore packages (dotnet ef does not restore)
+        if: steps.ef.outputs.enabled == 'true'
+        run: dotnet restore backend/src/TaskTracker.Api/TaskTracker.Api.csproj
       - name: Fail if the model changed without a new migration
         if: steps.ef.outputs.enabled == 'true'
         run: dotnet ef migrations has-pending-model-changes --project backend/src/TaskTracker.Api
